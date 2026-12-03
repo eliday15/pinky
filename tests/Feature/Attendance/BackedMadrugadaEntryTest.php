@@ -141,4 +141,36 @@ class BackedMadrugadaEntryTest extends FeatureTestCase
 
         $this->assertGreaterThanOrEqual(3.0, $detected, 'la mañana respaldada cubre las 3 h capturadas');
     }
+
+    public function test_arriving_half_an_hour_before_the_captured_overtime_is_still_the_entry(): void
+    {
+        // Caso Elsa 30/11 (Luis 2026-12-02): TE 06:00–09:00 aprobado, huellas
+        // 05:28, 13:30 y 14:15 (comida) y 18:30. Llegó 32 min antes del TE: con
+        // margen de 30 min su huella quedaba fuera, la entrada era la comida de
+        // las 13:30 (260 min de retardo) y el día salía como falta.
+        $schedule = Schedule::factory()->create([
+            'working_days' => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+            'entry_time' => '09:00',
+            'exit_time' => '18:30',
+            'daily_work_hours' => 9,
+            'break_minutes' => 60,
+            'late_tolerance_minutes' => 10,
+        ]);
+        $e = Employee::factory()->create(['schedule_id' => $schedule->id, 'status' => 'active']);
+        Authorization::factory()->create([
+            'employee_id' => $e->id,
+            'date' => self::DATE,
+            'type' => Authorization::TYPE_OVERTIME,
+            'hours' => 3.0,
+            'start_time' => '06:00',
+            'end_time' => '09:00',
+            'status' => Authorization::STATUS_APPROVED,
+        ]);
+
+        $rec = $this->reprocess($e, ['05:28:08', '13:30:33', '14:15:34', '18:30:38']);
+
+        $this->assertSame('05:28:08', $rec->check_in);
+        $this->assertSame(0, (int) $rec->late_minutes, 'entró antes de su turno: sin retardo ni falta');
+        $this->assertSame('present', $rec->status);
+    }
 }

@@ -34,6 +34,9 @@ class ZktecoSyncService
      */
     private const MADRUGADA_ENTRY_GAP_HOURS = 3;
 
+    /** Cuánto antes del TE matutino capturado puede llegar alguien y que su huella sea la entrada. */
+    private const PRE_SHIFT_OVERTIME_ARRIVAL_MARGIN_MINUTES = 60;
+
     /**
      * Sync employees from the users table.
      *
@@ -1397,11 +1400,15 @@ class ZktecoSyncService
         // Almacén PT): "muchas veces hacen horas extras antes de su horario
         // que no son veladas". Si hay una autorización de TE ese día cuya
         // ventana arranca antes del turno, la checada de madrugada que cae en
-        // esa ventana (±30 min) SÍ es la entrada — la regla de madrugada solo
-        // protege contra badges sin respaldo. Sin captura, la regla de siempre.
+        // esa ventana (hasta 1 h antes de que arranque) SÍ es la entrada — la
+        // regla de madrugada solo protege contra badges sin respaldo. Sin
+        // captura, la regla de siempre. Margen de 1 h (Luis 2026-12-02, Elsa
+        // 30/11: TE desde las 6:00 y llegó a las 5:28; con 30 min su huella
+        // quedaba fuera por 2 minutos, la entrada pasaba a su comida de las
+        // 13:30 y el día salía como falta).
         $preShiftStart = $this->earliestPreShiftOvertimeStart($employeeId, $date, $shiftStart);
         if ($preShiftStart !== null) {
-            $cutoff = $preShiftStart->copy()->subMinutes(30);
+            $cutoff = $preShiftStart->copy()->subMinutes(self::PRE_SHIFT_OVERTIME_ARRIVAL_MARGIN_MINUTES);
         }
 
         // Cota superior: la entrada no puede ser una checada POSTERIOR al fin del
