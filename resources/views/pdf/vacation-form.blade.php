@@ -62,6 +62,11 @@
             <td><span class="lbl">Días tomados anteriores:</span> {{ $anteriores }}</td>
             <td><span class="lbl">Días Pendientes:</span> {{ $pendientes }}</td>
         </tr>
+        @if ($adelantados > 0)
+        <tr>
+            <td colspan="2"><span class="lbl">Días adelantados del próximo año:</span> {{ $adelantados }}</td>
+        </tr>
+        @endif
     </table>
 
     <table class="sign">

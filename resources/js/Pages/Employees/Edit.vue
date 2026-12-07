@@ -1443,8 +1443,14 @@ watch(() => form.hire_date, onHireDateChange);
 
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Dias Disponibles</label>
-                            <input :value="Math.max(0, form.vacation_days_entitled - form.vacation_days_used - form.vacation_days_reserved)" type="number" disabled class="w-full rounded-lg border-gray-300 bg-gray-50 shadow-sm" />
-                            <p class="mt-1 text-sm text-gray-500">Correspondientes - Tomados - Apartados</p>
+                            <input :value="Math.max(0, form.vacation_days_entitled - form.vacation_days_used - form.vacation_days_reserved - (props.employee.vacation_days_advanced || 0))" type="number" disabled class="w-full rounded-lg border-gray-300 bg-gray-50 shadow-sm" />
+                            <p class="mt-1 text-sm text-gray-500">Correspondientes - Tomados - Apartados - Adelantados</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Adelantados del próximo año</label>
+                            <input :value="props.employee.vacation_days_advanced || 0" type="number" disabled class="w-full rounded-lg border-gray-300 bg-gray-50 shadow-sm" />
+                            <p class="mt-1 text-sm text-gray-500">Se descuentan de sus próximas vacaciones</p>
                         </div>
 
                         <div>

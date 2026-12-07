@@ -1070,7 +1070,9 @@ class IncidentController extends Controller
         $used = (float) ($employee->vacation_days_used ?? 0);
         // "Tomados anteriores" excluye ESTA hoja: si ya se aprobó, sus días ya
         // están sumados en vacation_days_used y se restan para el desglose.
-        $anteriores = $incident->status === 'approved' ? max(0, $used - $toma) : $used;
+        // Los días adelantados del próximo año NO entraron a usados (son deuda).
+        $adelantados = (int) ($incident->advanced_days_taken ?? 0);
+        $anteriores = $incident->status === 'approved' ? max(0, $used - ($toma - $adelantados)) : $used;
         $corresponden = (float) ($employee->vacation_days_entitled ?? 0);
         $pendientes = max(0, $corresponden - $anteriores - $toma);
 
@@ -1085,6 +1087,7 @@ class IncidentController extends Controller
             'toma' => $toma,
             'anteriores' => rtrim(rtrim(number_format($anteriores, 1), '0'), '.'),
             'pendientes' => rtrim(rtrim(number_format($pendientes, 1), '0'), '.'),
+            'adelantados' => $adelantados,
             // Media carta: 8.5 × 5.5 in = 612 × 396 pt.
         ])->setPaper([0, 0, 612, 396]);
 

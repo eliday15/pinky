@@ -329,7 +329,7 @@ const supervisorIsAutoResolved = props.employee.position?.supervisor_position_id
                     <h3 class="text-lg font-semibold text-gray-800 mb-4">Vacaciones</h3>
                     <div class="text-center">
                         <div class="text-4xl font-bold text-pink-600">
-                            {{ Math.max(0, employee.vacation_days_entitled - employee.vacation_days_used - (employee.vacation_days_reserved || 0)) }}
+                            {{ Math.max(0, employee.vacation_days_entitled - employee.vacation_days_used - (employee.vacation_days_reserved || 0) - (employee.vacation_days_advanced || 0)) }}
                         </div>
                         <p class="text-gray-500 mt-1">dias disponibles</p>
                     </div>
@@ -345,6 +345,10 @@ const supervisorIsAutoResolved = props.employee.position?.supervisor_position_id
                         <div v-if="employee.vacation_days_reserved" class="flex justify-between text-sm">
                             <span class="text-gray-500">Apartados</span>
                             <span>{{ employee.vacation_days_reserved }} dias</span>
+                        </div>
+                        <div v-if="employee.vacation_days_advanced" class="flex justify-between text-sm">
+                            <span class="text-gray-500">Adelantados del próximo año</span>
+                            <span class="text-amber-700">{{ employee.vacation_days_advanced }} dias</span>
                         </div>
                         <div class="flex justify-between text-sm">
                             <span class="text-gray-500">Prima vacacional</span>

@@ -197,4 +197,46 @@ class AdvanceNextYearVacationTest extends FeatureTestCase
         $this->assertSame(10, (int) $e->vacation_days_used, 'vuelve a los 10 usados de antes');
         $this->assertSame(0, (int) $e->vacation_days_advanced, 'la deuda se cancela');
     }
+
+    public function test_the_vacation_sheet_shows_the_advanced_days_and_the_right_previous_days(): void
+    {
+        // Caso Alejandra García (Luis 2026-12-07): derecho 14, ya había tomado
+        // 5, pidió 10 → 9 de saldo + 1 adelantado. La hoja debe decir 5
+        // tomados antes (no 4) y mostrar el día adelantado.
+        $e = $this->employee(entitled: 14, used: 5);
+        $incident = $this->pendingVacation($e, 10);
+        $this->approveAsAdmin($incident, ['advance_vacation_days' => true])->assertSessionHasNoErrors();
+
+        $captured = [];
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()
+            ->withArgs(function (string $view, array $data) use (&$captured): bool {
+                $captured = $data;
+
+                return true;
+            })
+            ->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('setPaper')->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('download')->andReturn(response('pdf'));
+
+        $this->get(route('incidents.vacationForm', $incident))->assertOk();
+
+        $this->assertSame('5', $captured['anteriores']);
+        $this->assertSame(1, $captured['adelantados']);
+        $this->assertStringContainsString(
+            'Días adelantados del próximo año:',
+            view('pdf.vacation-form', $captured)->render(),
+        );
+    }
+
+    public function test_employee_pages_receive_the_advanced_days(): void
+    {
+        $e = $this->employee(entitled: 14, used: 14);
+        $e->update(['vacation_days_advanced' => 1]);
+        $this->actingAsAdmin();
+
+        $this->get(route('employees.show', $e))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('employee.vacation_days_advanced', 1));
+        $this->get(route('employees.edit', $e))->assertOk()
+            ->assertInertia(fn ($page) => $page->where('employee.vacation_days_advanced', 1));
+    }
 }
