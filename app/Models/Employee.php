@@ -690,29 +690,34 @@ class Employee extends Model
     }
 
     /**
-     * Calculate vacation entitlement based on years of service.
+     * Días de vacaciones que corresponden por antigüedad (tabla LFT).
      *
-     * Args:
-     *     vacationTable: Collection of VacationTable entries
+     * Quien aún no cumple su primer año genera la PARTE PROPORCIONAL de los días
+     * del primer año, en días completos hacia abajo (Luis 2026-12-07: "entraron
+     * a mediados de este año y el sistema dice que tienen 12 días… solo debería
+     * de la parte proporcional"). Mismo cálculo que el formulario
+     * (resources/js/utils/vacationEntitlement.js).
      *
-     * Returns:
-     *     Number of vacation days entitled, or null if no matching entry
+     * @param  \Illuminate\Support\Collection<int, VacationTable>|null  $vacationTable
      */
-    public function calculateVacationEntitlement($vacationTable = null): ?int
+    public function calculateVacationEntitlement($vacationTable = null, ?Carbon $asOf = null): ?int
     {
         if (! $this->hire_date) {
             return null;
         }
 
-        $years = max(1, (int) $this->hire_date->diffInYears(now()));
+        $asOf ??= now();
+        $vacationTable ??= VacationTable::orderBy('years_of_service')->get();
+        $years = (int) $this->hire_date->copy()->startOfDay()->diffInYears($asOf->copy()->startOfDay());
 
-        if (! $vacationTable) {
-            $vacationTable = VacationTable::orderBy('years_of_service')->get();
+        if ($years < 1) {
+            $firstYear = (int) ($vacationTable->where('years_of_service', '<=', 1)->last()?->vacation_days ?? 12);
+            $elapsed = max(0, (int) $this->hire_date->copy()->startOfDay()->diffInDays($asOf->copy()->startOfDay(), false));
+
+            return intdiv($firstYear * $elapsed, 365);
         }
 
-        $entry = $vacationTable->where('years_of_service', '<=', $years)->last();
-
-        return $entry?->vacation_days;
+        return $vacationTable->where('years_of_service', '<=', $years)->last()?->vacation_days;
     }
 
     /**

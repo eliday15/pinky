@@ -4,6 +4,7 @@ import SearchableSelect from '@/Components/SearchableSelect.vue';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import { vacationEntitlement } from '@/utils/vacationEntitlement';
 import { useCanSeeMoney } from '@/composables/useCanSeeMoney';
 import { todayLocal } from '@/utils/date';
 
@@ -303,29 +304,8 @@ const positionTemplateInfo = computed(() => {
     return parts.join(', ');
 });
 
-/**
- * Calculate years of service from hire_date and determine vacation days from the vacation table.
- */
-const vacationCalcInfo = computed(() => {
-    if (!form.hire_date || !props.vacationTable?.length) return null;
-    const hireDate = new Date(form.hire_date);
-    const today = new Date();
-    let years = today.getFullYear() - hireDate.getFullYear();
-    const monthDiff = today.getMonth() - hireDate.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < hireDate.getDate())) {
-        years--;
-    }
-    if (years < 1) years = 1;
-
-    const sorted = [...props.vacationTable].sort((a, b) => a.years_of_service - b.years_of_service);
-    let days = sorted[0]?.vacation_days || 6;
-    for (const entry of sorted) {
-        if (entry.years_of_service <= years) {
-            days = entry.vacation_days;
-        }
-    }
-    return { years, days };
-});
+/** Días de vacaciones por antigüedad (proporcionales el primer año). */
+const vacationCalcInfo = computed(() => vacationEntitlement(form.hire_date, props.vacationTable));
 
 const onPositionChange = () => {
     const position = props.positions.find(p => p.id === form.position_id);
@@ -1267,7 +1247,10 @@ watch(() => form.hire_date, onHireDateChange);
                     <div v-if="vacationCalcInfo" class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                         <p class="text-sm text-blue-700">
                             <span class="font-medium">Calculado:</span>
-                            {{ vacationCalcInfo.years }} anos de antiguedad = {{ vacationCalcInfo.days }} dias (LFT Mexico)
+                            <template v-if="vacationCalcInfo.proportional">
+                                menos de 1 año ({{ vacationCalcInfo.months }} meses) = {{ vacationCalcInfo.days }} dias proporcionales (LFT Mexico)
+                            </template>
+                            <template v-else>{{ vacationCalcInfo.years }} anos de antiguedad = {{ vacationCalcInfo.days }} dias (LFT Mexico)</template>
                         </p>
                     </div>
 
