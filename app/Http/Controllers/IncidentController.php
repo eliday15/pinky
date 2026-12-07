@@ -600,8 +600,8 @@ class IncidentController extends Controller
             if ($incident->converts_to_vacation_hours || $incident->incidentType?->uses_vacation_hours) {
                 return redirect()->back()->with('error', 'Este tipo se corrige eliminándolo y capturándolo de nuevo (el borrado devuelve el saldo a la bolsa).');
             }
-            if ((int) $incident->reserved_days_taken > 0) {
-                return redirect()->back()->with('error', 'Esta incidencia tomó días apartados de diciembre; corrígela eliminándola y capturándola de nuevo.');
+            if ((int) $incident->reserved_days_taken > 0 || (int) $incident->advanced_days_taken > 0) {
+                return redirect()->back()->with('error', 'Esta incidencia tomó días apartados de diciembre o adelantados del próximo año; corrígela eliminándola y capturándola de nuevo.');
             }
         }
 
@@ -752,7 +752,16 @@ class IncidentController extends Controller
                     }
                 }
             } else {
-                $incident->employee?->decrement('vacation_days_used', $incident->days_count);
+                // Los días adelantados que aún se deben se cancelan de la deuda;
+                // si ya se saldaron, están en usados y se devuelven de ahí.
+                $employee = $incident->employee;
+                $stillOwed = $employee
+                    ? min((int) $incident->advanced_days_taken, (int) $employee->vacation_days_advanced)
+                    : 0;
+                if ($stillOwed > 0) {
+                    $employee->decrement('vacation_days_advanced', $stillOwed);
+                }
+                $employee?->decrement('vacation_days_used', $incident->days_count - $stillOwed);
 
                 // Restaurar los días apartados de diciembre que la emergencia jaló,
                 // si no se devuelven, la reserva se pierde en silencio.
@@ -796,13 +805,27 @@ class IncidentController extends Controller
      * Administrador) lo que el saldo normal no alcanza se toma de los días
      * apartados de diciembre: se reduce la reserva y se guarda en la incidencia
      * cuántos se jalaron, para poder devolverlos exactos si se elimina.
+     *
+     * Con adelanto (Luis 2026-12-03: "tengo que poder adelantar vacaciones del
+     * próximo año, esto es para pagarles completo") lo que aún falte después de
+     * eso queda como deuda en `vacation_days_advanced`: se descuenta de su
+     * siguiente saldo, igual que el adelanto de nuevo ingreso.
+     *
+     * @return int Días adelantados del próximo año.
      */
-    private function chargeVacationDays(Employee $employee, Incident $incident, bool $useReserved): void
+    private function chargeVacationDays(Employee $employee, Incident $incident, bool $useReserved, bool $advance = false): int
     {
+        $ceiling = $useReserved
+            ? $employee->vacation_days_available_with_reserve
+            : $employee->vacation_days_available_for_request;
+        $advanced = $advance
+            ? (int) ceil(round(max(0.0, $incident->days_count - $ceiling), 4))
+            : 0;
+
         if ($useReserved) {
             $normalAvailable = $employee->vacation_days_available_for_request;
-            $overflow = max(0.0, $incident->days_count - $normalAvailable);
-            $pulled = min((int) ($employee->vacation_days_reserved ?? 0), (int) ceil($overflow));
+            $overflow = max(0.0, $incident->days_count - $advanced - $normalAvailable);
+            $pulled = min((int) ($employee->vacation_days_reserved ?? 0), (int) ceil(round($overflow, 4)));
 
             if ($pulled > 0) {
                 $employee->decrement('vacation_days_reserved', $pulled);
@@ -810,7 +833,14 @@ class IncidentController extends Controller
             }
         }
 
-        $employee->increment('vacation_days_used', $incident->days_count);
+        $employee->increment('vacation_days_used', $incident->days_count - $advanced);
+
+        if ($advanced > 0) {
+            $employee->increment('vacation_days_advanced', $advanced);
+            $incident->forceFill(['advanced_days_taken' => $advanced])->save();
+        }
+
+        return $advanced;
     }
 
     /**
@@ -859,6 +889,10 @@ class IncidentController extends Controller
         // Emergencia: sólo el Administrador puede "jalar" días de los apartados
         // de diciembre cuando el saldo normal no alcanza (Dani 2026-07-22).
         $useReserved = $request->boolean('use_reserved_days');
+        // Adelantar del próximo año lo que no alcance (Luis 2026-12-03), también
+        // solo Administrador.
+        $advance = $request->boolean('advance_vacation_days');
+        $advancedDays = 0;
 
         // FASE 2.1: Validate vacation balance before approving
         if ($incidentType->deducts_vacation) {
@@ -888,19 +922,31 @@ class IncidentController extends Controller
                         'saldo' => 'Solo el Administrador puede tomar de los dias obligatorios de diciembre.',
                     ]);
                 }
+                if ($advance && ! auth()->user()->hasAnyRole(['superadmin', 'admin'])) {
+                    return redirect()->back()->withErrors([
+                        'saldo' => 'Solo el Administrador puede adelantar dias de vacaciones del proximo año.',
+                    ]);
+                }
 
                 $availableVacationDays = $useReserved
                     ? $employee->vacation_days_available_with_reserve
                     : $employee->vacation_days_available_for_request;
 
-                if ($incident->days_count > $availableVacationDays) {
+                if (! $advance && $incident->days_count > $availableVacationDays) {
                     $availableLabel = rtrim(rtrim(number_format($availableVacationDays, 2), '0'), '.');
                     $hint = ($useReserved || (int) ($employee->vacation_days_reserved ?? 0) === 0)
                         ? ''
                         : ' Tiene '.(int) $employee->vacation_days_reserved.' dias apartados de diciembre; solo el Administrador puede tomarlos en emergencia.';
+                    // Diana 2026-12-03: "Disponibles: 9.88" sin decir de dónde
+                    // salía el pedazo que faltaba (1 h gastada de su bolsa).
+                    $hoursUsed = (float) ($employee->vacation_hours_used ?? 0);
+                    $hoursHint = $hoursUsed > 0
+                        ? ' Ya uso '.rtrim(rtrim(number_format($hoursUsed, 2), '0'), '.').' h de su bolsa de horas, que se descuentan del saldo (8 h = 1 dia).'
+                        : '';
 
                     return redirect()->back()->withErrors([
-                        'saldo' => "Saldo insuficiente de vacaciones. Disponibles: {$availableLabel} dias, solicitados: {$incident->days_count} dias.{$hint}",
+                        'saldo' => "Saldo insuficiente de vacaciones. Disponibles: {$availableLabel} dias, solicitados: {$incident->days_count} dias.{$hoursHint}{$hint}"
+                            .' El Administrador puede aprobarla marcando "Adelantar del proximo año".',
                     ]);
                 }
             }
@@ -923,7 +969,7 @@ class IncidentController extends Controller
             if ($incident->converts_to_vacation_hours) {
                 $this->creditVacationHours($employee, $incident);
             } else {
-                $this->chargeVacationDays($employee, $incident, $useReserved);
+                $advancedDays = $this->chargeVacationDays($employee, $incident, $useReserved, $advance);
             }
         }
         if ($incidentType->uses_vacation_hours) {
@@ -940,8 +986,9 @@ class IncidentController extends Controller
 
         $incident->recordAuditEvent(
             action: AuditLog::ACTION_APPROVE,
-            description: 'Aprobo ' . ($incidentType->name ?? 'incidencia') . ' de ' . ($employee->full_name ?? 'empleado') . ': ' . $incident->days_count . ' dias del ' . Carbon::parse($incident->start_date)->format('d/m/Y') . ' al ' . Carbon::parse($incident->end_date)->format('d/m/Y'),
-            metadata: ['dias' => $incident->days_count, 'tipo' => $incidentType->name ?? null],
+            description: 'Aprobo ' . ($incidentType->name ?? 'incidencia') . ' de ' . ($employee->full_name ?? 'empleado') . ': ' . $incident->days_count . ' dias del ' . Carbon::parse($incident->start_date)->format('d/m/Y') . ' al ' . Carbon::parse($incident->end_date)->format('d/m/Y')
+                . ($advancedDays > 0 ? " ({$advancedDays} adelantados del proximo año)" : ''),
+            metadata: ['dias' => $incident->days_count, 'tipo' => $incidentType->name ?? null, 'dias_adelantados' => $advancedDays],
         );
 
         return redirect()->back()->with('success', 'Incidencia aprobada.');

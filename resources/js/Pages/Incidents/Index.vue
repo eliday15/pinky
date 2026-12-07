@@ -46,7 +46,14 @@ const selectedIncident = ref(null);
 // incidencia es de vacaciones y el colaborador tiene días apartados.
 const isAdmin = computed(() =>
     (usePage().props.auth?.roles || []).some((r) => ['admin', 'superadmin'].includes(r)));
-const approveExtra = ref({ use_reserved_days: false });
+const approveExtra = ref({ use_reserved_days: false, advance_vacation_days: false });
+// Adelantar del próximo año (Luis 2026-12-03): lo que el saldo no alcance queda
+// como adelanto y se descuenta de su siguiente saldo. Solo admin, solo vacación
+// normal (no vale HxV).
+const canAdvance = computed(() =>
+    isAdmin.value
+    && approvingIncident.value?.incident_type?.deducts_vacation
+    && !approvingIncident.value?.converts_to_vacation_hours);
 const canPullReserve = computed(() =>
     isAdmin.value
     && approvingIncident.value?.incident_type?.deducts_vacation
@@ -75,7 +82,7 @@ const approveIncident = (incident) => {
     if (hasTwoFactor.value) {
         approveIncidentId.value = incident.id;
         approvingIncident.value = incident;
-        approveExtra.value = { use_reserved_days: false };
+        approveExtra.value = { use_reserved_days: false, advance_vacation_days: false };
         showApproveModal.value = true;
     } else if (confirm('¿Aprobar esta incidencia?')) {
         router.post(route('incidents.approve', incident.id));
@@ -348,6 +355,19 @@ const deleteIncident = (incident) => {
                             <span class="font-medium">Emergencia:</span> tomar de los
                             {{ approvingIncident?.employee?.vacation_days_reserved }} días obligatorios de diciembre
                             si el saldo normal no alcanza.
+                        </span>
+                    </label>
+                </div>
+                <div v-if="canAdvance" class="mt-3 rounded-lg border border-pink-200 bg-pink-50 p-3">
+                    <label class="flex items-start gap-2 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            v-model="approveExtra.advance_vacation_days"
+                            class="mt-0.5 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
+                        />
+                        <span class="text-sm text-pink-800">
+                            <span class="font-medium">Adelantar del próximo año:</span> si su saldo no alcanza,
+                            los días que falten se le adelantan y se descuentan de sus próximas vacaciones.
                         </span>
                     </label>
                 </div>

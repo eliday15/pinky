@@ -50,6 +50,7 @@ class Incident extends Model
         'end_date',
         'days_count',
         'reserved_days_taken',
+        'advanced_days_taken',
         'reason',
         'late_month',
         'document_path',
@@ -72,6 +73,7 @@ class Incident extends Model
         'pay_worked_days' => 'boolean',
         'converts_to_vacation_hours' => 'boolean',
         'reserved_days_taken' => 'integer',
+        'advanced_days_taken' => 'integer',
     ];
 
     /**
