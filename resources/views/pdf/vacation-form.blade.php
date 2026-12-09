@@ -67,6 +67,11 @@
             <td colspan="2"><span class="lbl">Días adelantados del próximo año:</span> {{ $adelantados }}</td>
         </tr>
         @endif
+        @if ($excede > 0)
+        <tr>
+            <td colspan="2"><span class="lbl">Excede sus días por {{ $excede }}:</span> se tomarán de sus vacaciones del próximo año.</td>
+        </tr>
+        @endif
     </table>
 
     <table class="sign">

@@ -54,6 +54,16 @@ const canAdvance = computed(() =>
     isAdmin.value
     && approvingIncident.value?.incident_type?.deducts_vacation
     && !approvingIncident.value?.converts_to_vacation_hours);
+// Días que la solicitud pide de más sobre su saldo (Luis 2026-12-09): se
+// avisan en el modal para que el admin sepa que se tomarán del próximo año.
+const approvingExcess = computed(() => {
+    const inc = approvingIncident.value;
+    if (!inc?.incident_type?.deducts_vacation || inc?.converts_to_vacation_hours) return 0;
+    const e = inc.employee || {};
+    const available = Math.max(0, Number(e.vacation_days_entitled || 0) - Number(e.vacation_days_used || 0)
+        - Number(e.vacation_days_reserved || 0) - Number(e.vacation_days_advanced || 0));
+    return Math.max(0, Number(inc.days_count || 0) - available);
+});
 const canPullReserve = computed(() =>
     isAdmin.value
     && approvingIncident.value?.incident_type?.deducts_vacation
@@ -358,6 +368,10 @@ const deleteIncident = (incident) => {
                         </span>
                     </label>
                 </div>
+                <p v-if="approvingExcess > 0" class="mt-4 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+                    Excede sus días por {{ approvingExcess }}. Para aprobarla marca «Adelantar del próximo año»:
+                    esos {{ approvingExcess }} días se tomarán de sus vacaciones del próximo año.
+                </p>
                 <div v-if="canAdvance" class="mt-3 rounded-lg border border-pink-200 bg-pink-50 p-3">
                     <label class="flex items-start gap-2 cursor-pointer">
                         <input

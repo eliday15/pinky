@@ -104,4 +104,52 @@ class VacationFormPrintTest extends FeatureTestCase
         $this->assertContains('2032-12-24', $listed);
         $this->assertContains('2033-01-03', $listed);
     }
+
+    /** @return array<string, mixed> datos que el controlador manda a la vista */
+    private function captureSheetData(Incident $incident): array
+    {
+        $captured = [];
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()
+            ->withArgs(function (string $view, array $data) use (&$captured): bool {
+                $captured = $data;
+
+                return true;
+            })
+            ->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('setPaper')->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('download')->andReturn(response('pdf'));
+
+        $this->get(route('incidents.vacationForm', $incident))->assertOk();
+
+        return $captured;
+    }
+
+    public function test_pending_request_over_balance_says_it_exceeds_and_comes_from_next_year(): void
+    {
+        // Luis 2026-12-09 (su propio caso): tenía 13 días, la hoja de la
+        // solicitud pendiente decía "toma 14 / pendientes 0" sin avisar.
+        $incident = $this->vacationIncident();
+        $incident->employee->update(['vacation_days_entitled' => 13, 'vacation_days_used' => 0]);
+        $incident->update(['status' => 'pending', 'approved_by' => null, 'approved_at' => null, 'days_count' => 14]);
+        $this->actingAsAdmin();
+
+        $data = $this->captureSheetData($incident);
+
+        $this->assertSame(1, $data['excede']);
+        $html = view('pdf.vacation-form', $data)->render();
+        $this->assertStringContainsString('Excede sus días por 1', $html);
+        $this->assertStringContainsString('próximo año', $html);
+    }
+
+    public function test_request_within_balance_has_no_excess_line(): void
+    {
+        $incident = $this->vacationIncident(); // 22 de derecho, 10 usados, toma 2
+        $incident->update(['status' => 'pending', 'approved_by' => null, 'approved_at' => null]);
+        $this->actingAsAdmin();
+
+        $data = $this->captureSheetData($incident);
+
+        $this->assertSame(0, $data['excede']);
+        $this->assertStringNotContainsString('Excede', view('pdf.vacation-form', $data)->render());
+    }
 }

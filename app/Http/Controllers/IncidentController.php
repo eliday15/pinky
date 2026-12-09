@@ -1080,6 +1080,13 @@ class IncidentController extends Controller
         $anteriores = $incident->status === 'approved' ? max(0, $used - ($toma - $adelantados)) : $used;
         $corresponden = (float) ($employee->vacation_days_entitled ?? 0);
         $pendientes = max(0, $corresponden - $anteriores - $toma);
+        // Luis 2026-12-09: una solicitud pendiente que pide más que su saldo se
+        // imprimía con "Pendientes: 0" sin decir que no alcanzaba. Ahora la hoja
+        // dice por cuántos excede y que se tomarán del próximo año. (Ya
+        // aprobada, lo adelantado sale en su propio renglón.)
+        $excede = $incident->status === 'pending'
+            ? max(0, (int) ceil($toma - (float) $employee->vacation_days_available_for_request))
+            : 0;
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.vacation-form', [
             'employee' => $employee,
@@ -1093,6 +1100,7 @@ class IncidentController extends Controller
             'anteriores' => rtrim(rtrim(number_format($anteriores, 1), '0'), '.'),
             'pendientes' => rtrim(rtrim(number_format($pendientes, 1), '0'), '.'),
             'adelantados' => $adelantados,
+            'excede' => $excede,
             // Media carta: 8.5 × 5.5 in = 612 × 396 pt.
         ])->setPaper([0, 0, 612, 396]);
 

@@ -242,8 +242,12 @@ const submitDisabled = computed(() => {
 
 const vacationWarning = computed(() => {
     if (!isVacationType.value) return null;
-    if (daysCount.value > vacationBalance.value.available) {
-        return `El empleado solo tiene ${vacationBalance.value.available} dias de vacaciones disponibles.`;
+    // Luis 2026-12-09: se deja capturar, pero que diga claro que excede y que
+    // lo de más se toma del próximo año (el admin lo adelanta al aprobar).
+    const excess = daysCount.value - vacationBalance.value.available;
+    if (excess > 0) {
+        return `Excede sus días por ${excess}: tiene ${vacationBalance.value.available} disponibles y la solicitud toma ${daysCount.value}. `
+            + `Los ${excess} días de más se tomarán de sus vacaciones del próximo año al aprobarla.`;
     }
     return null;
 });
