@@ -3,6 +3,7 @@
 namespace Tests\Feature\Incidents;
 
 use App\Models\Employee;
+use App\Models\Holiday;
 use App\Models\Incident;
 use App\Models\IncidentType;
 use Tests\FeatureTestCase;
@@ -70,5 +71,37 @@ class VacationFormPrintTest extends FeatureTestCase
         $this->actingAsSupervisor(); // sin equipo que incluya al empleado
 
         $this->get(route('incidents.vacationForm', $incident))->assertForbidden();
+    }
+
+    public function test_holidays_are_not_listed_on_the_sheet(): void
+    {
+        // Dani 2026-12-08 (caso Candelaria 21/12–02/01): la hoja listaba el
+        // 25/12 y el 01/01 y confundía a los empleados.
+        Holiday::query()->whereIn('date', ['2032-12-25', '2033-01-01'])->delete();
+        Holiday::factory()->create(['date' => '2032-12-25', 'name' => 'Navidad']);
+        Holiday::factory()->create(['date' => '2033-01-01', 'name' => 'Año Nuevo']);
+        $incident = $this->vacationIncident();
+        $incident->update(['start_date' => '2032-12-23', 'end_date' => '2033-01-03', 'days_count' => 7]);
+        $this->actingAsAdmin();
+
+        $captured = [];
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()
+            ->withArgs(function (string $view, array $data) use (&$captured): bool {
+                $captured = $data;
+
+                return true;
+            })
+            ->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('setPaper')->andReturnSelf();
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('download')->andReturn(response('pdf'));
+
+        $this->get(route('incidents.vacationForm', $incident))->assertOk();
+
+        $listed = array_map(fn ($d) => $d->toDateString(), $captured['dates']);
+        $this->assertNotContains('2032-12-25', $listed);
+        $this->assertNotContains('2033-01-01', $listed);
+        $this->assertNotContains('2032-12-26', $listed, 'domingo tampoco');
+        $this->assertContains('2032-12-24', $listed);
+        $this->assertContains('2033-01-03', $listed);
     }
 }

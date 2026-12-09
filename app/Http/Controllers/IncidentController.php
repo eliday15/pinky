@@ -1054,13 +1054,18 @@ class IncidentController extends Controller
         $employee = $incident->employee()->withTrashed()->with('department')->first();
         abort_unless($employee !== null, 404);
 
-        // Fechas listadas: el rango capturado, saltando domingos (nunca son
-        // día de vacación).
+        // Fechas listadas: el rango capturado, saltando domingos y días
+        // festivos (ninguno es día de vacación; Dani 2026-12-08: listar el
+        // 25/12 o el 01/01 confundía a los empleados).
         $dates = [];
         $cursor = Carbon::parse($incident->start_date);
         $end = Carbon::parse($incident->end_date);
+        $holidays = Holiday::whereBetween('date', [$cursor->toDateString(), $end->toDateString()])
+            ->pluck('date')
+            ->map(fn ($d) => Carbon::parse($d)->toDateString())
+            ->all();
         while ($cursor->lte($end)) {
-            if ($cursor->dayOfWeek !== Carbon::SUNDAY) {
+            if ($cursor->dayOfWeek !== Carbon::SUNDAY && ! in_array($cursor->toDateString(), $holidays, true)) {
                 $dates[] = $cursor->copy();
             }
             $cursor->addDay();
