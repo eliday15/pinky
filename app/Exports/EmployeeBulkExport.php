@@ -64,6 +64,8 @@ class EmployeeBulkExport implements FromCollection, WithHeadings, WithMapping, W
             'puesto',
             'horario',
             'estado',
+            'fecha_ingreso',
+            'antiguedad',
             // C - Editable
             'tarifa_hora',
             'salario_diario',
@@ -106,6 +108,8 @@ class EmployeeBulkExport implements FromCollection, WithHeadings, WithMapping, W
             $employee->position?->name ?? '',
             $employee->schedule?->name ?? '',
             $employee->status,
+            $employee->hire_date?->format('d/m/Y') ?? '',
+            self::seniorityLabel($employee->hire_date),
             // C - Editable
             (float) $employee->hourly_rate,
             (float) ($employee->daily_salary ?? 0),
@@ -135,6 +139,35 @@ class EmployeeBulkExport implements FromCollection, WithHeadings, WithMapping, W
         }
 
         return $row;
+    }
+
+    /**
+     * Antigüedad legible ("3 años 2 meses") desde la fecha de ingreso hasta hoy.
+     *
+     * @param \Carbon\CarbonInterface|null $hireDate Fecha de ingreso del empleado.
+     * @return string Vacío si no hay fecha o si todavía no llega.
+     */
+    public static function seniorityLabel(?\Carbon\CarbonInterface $hireDate): string
+    {
+        $today = now()->startOfDay();
+
+        if (! $hireDate || $hireDate->copy()->startOfDay()->gt($today)) {
+            return '';
+        }
+
+        $diff = $hireDate->copy()->startOfDay()->diff($today);
+        $years = $diff->y;
+        $months = $diff->m;
+
+        $parts = [];
+        if ($years > 0) {
+            $parts[] = $years.' '.($years === 1 ? 'año' : 'años');
+        }
+        if ($months > 0 || $years === 0) {
+            $parts[] = $months.' '.($months === 1 ? 'mes' : 'meses');
+        }
+
+        return implode(' ', $parts);
     }
 
     /**
